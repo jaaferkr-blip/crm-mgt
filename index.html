@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1" name="viewport"/>
-<!-- MGT CRM V4.7.1_A15 : installation sur l'ecran d'accueil (iPhone et Android). Fichiers a cote du CRM : manifest.json, icon-180.png, icon-192.png, icon-512.png -->
+<!-- MGT CRM V4.7.2-18 : assistant IA (lecture seule, Superviseur), bouton au-dessus de la bulle de chat, mode Conseil. Base V4.7.1_A15 : installation sur l'ecran d'accueil (iPhone et Android). Fichiers a cote du CRM : manifest.json, icon-180.png, icon-192.png, icon-512.png -->
 <link rel="manifest" href="manifest.json"/>
 <meta name="theme-color" content="#14181b"/>
 <meta name="mobile-web-app-capable" content="yes"/>
@@ -26825,3 +26825,135 @@ html[data-mgt-theme="dark"] .mgtDlgVeil{--dg:#60A5FA;--da:#F59E0B}
 #mgtDlg .mgtDlgIn:focus{outline:3px solid #2563EB;outline-offset:1px;border-color:#2563EB}
 @media (max-width:560px){#mgtDlg .mgtDlgBt button{width:100%}#mgtDlg .mgtDlgIn{font-size:16px}}
 </style>
+
+<style id="mgt-v472-14-css">
+#mgtAssBulle,#mgtAss{--mab:#fff;--maf:#1b2433;--mam:#566377;--mal:#d3dae4;--mas:#eef2f7;--maa:#1d4ed8;--mer:#b42318}
+html[data-mgt-theme="dark"] #mgtAssBulle,html[data-mgt-theme="dark"] #mgtAss{--mab:#171c24;--maf:#eef2f8;--mam:#a6b1c2;--mal:#303947;--mas:#232b37;--maa:#3b6df0;--mer:#ff8a80}
+#mgtAssBulle{all:unset;box-sizing:border-box;position:fixed;right:18px;bottom:calc(152px + env(safe-area-inset-bottom,0px));z-index:99040;width:54px;height:54px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:24px;cursor:pointer;background:var(--maa)!important;color:#fff!important;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+#mgtAssBulle[hidden]{display:none}
+#mgtAssBulle:focus-visible{outline:3px solid var(--maf);outline-offset:3px}
+@media(max-width:700px){#mgtAssBulle{bottom:202px}}
+#mgtAss{position:fixed;z-index:99070;right:0;top:0;bottom:0;width:min(560px,100vw);display:flex;flex-direction:column;background:var(--mab);color:var(--maf);box-shadow:-8px 0 28px rgba(0,0,0,.25);font:15px/1.4 system-ui,sans-serif}
+#mgtAss[hidden]{display:none}
+#mgtAss *{box-sizing:border-box}
+#mgtAss .maHead{display:flex;align-items:center;gap:8px;padding:10px 12px;padding-top:calc(10px + env(safe-area-inset-top,0px));border-bottom:1px solid var(--mal)}
+#mgtAss .maHead strong{font-size:16px;flex:1;min-width:0}
+#mgtAss .maX{all:unset;cursor:pointer;min-width:44px;min-height:44px;display:flex;align-items:center;justify-content:center;font-size:20px;color:var(--maf)}
+#mgtAss .maX:focus-visible,#mgtAss button:focus-visible{outline:3px solid var(--maa);outline-offset:2px}
+#mgtAss .maBody{flex:1;min-height:0;overflow:auto;padding:12px;padding-bottom:calc(12px + env(safe-area-inset-bottom,0px))}
+#mgtAss .maNote{margin:0 0 10px;font-size:13px;color:var(--mam)}
+#mgtAss .maQ{display:block;width:100%;min-height:84px;padding:10px 12px;border-radius:10px;border:1px solid var(--mal);background:var(--mas);color:var(--maf);font:16px/1.35 system-ui,sans-serif;resize:vertical}
+#mgtAss .maBtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+#mgtAss .maBtns button{min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--mal);background:var(--mas);color:var(--maf);font:600 14px system-ui,sans-serif;cursor:pointer}
+#mgtAss .maBtns .maGo{background:var(--maa);border-color:var(--maa);color:#fff}
+#mgtAss .maBtns button:disabled{opacity:.55;cursor:default}
+#mgtAss .maEtat{margin-top:10px;min-height:20px;font-size:13px;color:var(--mam)}
+#mgtAss .maEtat.err{color:var(--mer);font-weight:700}
+#mgtAss .maRep{margin-top:6px;white-space:pre-wrap;word-wrap:break-word;overflow-wrap:anywhere;font-size:15px}
+@media print{#mgtAssBulle,#mgtAss{display:none!important}}
+</style>
+<script id="mgt-v472-14-js">
+/* V4.7.2-18 : assistant IA interne (reponses et conseils), lecture seule, reserve au Superviseur.
+   Appelle la fonction Supabase smart-action avec la session de la personne connectee. */
+(function(){
+'use strict';
+var FN='smart-action';
+var bulle=null, panel=null, ui={}, open=false, busy=false;
+
+function client(){try{return (typeof SyncManager!=='undefined'&&SyncManager&&SyncManager._client)||null;}catch(e){return null;}}
+
+async function call(body){
+  var c=client(); if(!c) return {error:'Connexion à la base absente.'};
+  try{
+    var r=await c.functions.invoke(FN,{body:body});
+    if(r.error){
+      var msg=r.error.message||String(r.error);
+      try{
+        if(r.error.context&&typeof r.error.context.json==='function'){
+          var j=await r.error.context.json();
+          if(j&&(j.error||j.message)) msg=j.error||j.message;
+        }
+      }catch(e){}
+      return {error:msg};
+    }
+    return r.data||{error:'Réponse vide de la fonction.'};
+  }catch(e){return {error:(e&&e.message)||String(e)};}
+}
+
+function setEtat(txt,err){ui.etat.textContent=txt||''; ui.etat.className='maEtat'+(err?' err':'');}
+function setBusy(b){busy=b; ui.go.disabled=b; ui.cons.disabled=b; ui.test.disabled=b; ui.q.disabled=b;}
+
+async function demander(mode){
+  if(busy) return;
+  var q=(ui.q.value||'').trim();
+  if(!q&&mode!=='conseil'){setEtat('Saisissez une question.',true);return;}
+  setBusy(true); ui.rep.textContent='';
+  setEtat(mode==='conseil'?'Analyse des données en cours…':'Analyse en cours…');
+  var r=await call(mode==='conseil'?{question:q,mode:'conseil'}:{question:q});
+  setBusy(false);
+  if(r.error){setEtat('Erreur : '+r.error,true);return;}
+  setEtat('');
+  ui.rep.textContent=String(r.reponse||'(réponse vide)');
+}
+function envoyer(){return demander('question');}
+function conseil(){return demander('conseil');}
+
+async function verifier(){
+  if(busy) return;
+  setBusy(true); ui.rep.textContent=''; setEtat('Vérification en cours…');
+  var r=await call({action:'modeles'});
+  setBusy(false);
+  if(r.error){setEtat('Erreur : '+r.error,true);return;}
+  var noms=(r.modeles||[]).map(function(n){var t=String(n); return t.indexOf('models/')===0?t.slice(7):t;});
+  setEtat('Connexion IA : OK');
+  ui.rep.textContent='Modèle actuel : '+(r.modele_actuel||'?')+'\n\nModèles disponibles ('+noms.length+') :\n'+noms.slice(0,150).join('\n');
+}
+
+function close(){open=false; if(panel) panel.hidden=true;}
+function toggle(){
+  if(!panel) return;
+  open=!open; panel.hidden=!open;
+  if(open){try{ui.q.focus();}catch(e){}}
+}
+
+function refresh(){
+  if(!bulle) return;
+  var u=window.CRM_USER;
+  var ok=!!(u&&u.is_super&&!u.offline&&document.body.classList.contains('mgt-crm-auth'));
+  bulle.hidden=!ok;
+  if(!ok&&open) close();
+}
+
+function build(){
+  if(document.getElementById('mgtAssBulle')) return;
+  bulle=document.createElement('button');
+  bulle.id='mgtAssBulle'; bulle.type='button'; bulle.hidden=true;
+  bulle.setAttribute('aria-label','Ouvrir l’assistant'); bulle.title='Assistant';
+  bulle.textContent='🤖';
+  bulle.addEventListener('click',toggle);
+  panel=document.createElement('div');
+  panel.id='mgtAss'; panel.hidden=true;
+  panel.setAttribute('role','dialog'); panel.setAttribute('aria-label','Assistant');
+  panel.innerHTML='<div class="maHead"><strong>Assistant (lecture seule)</strong>'
+    +'<button type="button" class="maX" aria-label="Fermer">✕</button></div>'
+    +'<div class="maBody">'
+    +'<p class="maNote">Envoyer : réponses d’après les statistiques du CRM. Conseil : priorités et conseils d’après les offres, le planning et les visites (question facultative). Aucun montant ni prix. Aucune action n’est effectuée.</p>'
+    +'<textarea class="maQ" maxlength="500" rows="3" placeholder="Posez votre question (facultative pour le Conseil)"></textarea>'
+    +'<div class="maBtns"><button type="button" class="maGo">Envoyer</button>'
+    +'<button type="button" class="maCons">Conseil</button>'
+    +'<button type="button" class="maTest">Vérifier la connexion IA</button></div>'
+    +'<div class="maEtat" role="status"></div><div class="maRep"></div></div>';
+  ui.q=panel.querySelector('.maQ'); ui.go=panel.querySelector('.maGo'); ui.test=panel.querySelector('.maTest'); ui.cons=panel.querySelector('.maCons');
+  ui.etat=panel.querySelector('.maEtat'); ui.rep=panel.querySelector('.maRep');
+  panel.querySelector('.maX').addEventListener('click',close);
+  ui.go.addEventListener('click',envoyer);
+  ui.cons.addEventListener('click',conseil);
+  ui.test.addEventListener('click',verifier);
+  document.addEventListener('keydown',function(ev){if(open&&ev.key==='Escape') close();});
+  document.body.appendChild(bulle); document.body.appendChild(panel);
+  setInterval(refresh,1500); refresh();
+}
+
+if(document.body) build(); else document.addEventListener('DOMContentLoaded',build);
+})();
+</script>
